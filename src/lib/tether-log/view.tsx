@@ -39,7 +39,10 @@ const Reversal = ({ e }: { e: Entry }) => <>
   {e.reverses.length > 0 && <span className="tl-rev">Reverses {e.reverses.map((n, i) => <span key={n}>{i ? ' and ' : ''}<a href={`#tl-e${n}`}>No. {n}</a></span>)}</span>}
 </>
 
-function EntryBody({ e, now, open }: { e: Entry; now: number; open(e: Entry): void }) {
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+const countWord = (n: number) => COUNT_WORDS[n] ?? String(n)
+
+function EntryBody({ e, now, open, many = false }: { e: Entry; now: number; open(e: Entry): void; many?: boolean }) {
   if (e.kind === 'said') return (
     <><button type="button" className={`tl-said ${e.no % 2 ? 'tl-b' : ''}`} id={`tl-e${e.no}`} data-strike onClick={() => open(e)} aria-label={`Entry ${e.no}, words from ${e.saidBy}, carried by ${e.carriedBy}. Open proof and signature.`}>
       <span className="tl-who"><span>{e.saidBy}, No. {e.no}</span><Tick check={e.check} /></span><When at={e.at} now={now} stack />
@@ -50,6 +53,7 @@ function EntryBody({ e, now, open }: { e: Entry; now: number; open(e: Entry): vo
     <><button type="button" className="tl-entry" id={`tl-e${e.no}`} data-n={e.no} onClick={() => open(e)} aria-label={`Entry ${e.no}, ${e.who}. Open proof and signature.`}>
       <span className="tl-no"><time className="tl-rel" suppressHydrationWarning>{rel(e.at, now)}</time><span className="tl-nr">No. {e.no}<Tick check={e.check} /></span></span>
       <time className="tl-abs" suppressHydrationWarning>{abs(e.at)}</time>
+      {many && <span className="tl-by">{e.who}</span>}
       <p>{e.kind === 'redacted' ? 'This post was taken back. Nothing of it remains here.' : e.text}</p>
       {e.proof.map((p) => <span key={p.label} className="tl-proof">{p.label}</span>)}
     </button><Reversal e={e} /></>
@@ -123,6 +127,10 @@ export function TetherLogView({ model: m, mode, checkedBy, aboutHref, notice, ho
   }, [])
 
   const counted = (side: 'left' | 'right') => m.entries.filter((e) => e.side === side && e.no <= at).length
+  const countedBy = (id: string) => m.entries.filter((e) => e.memberId === id && e.no <= at).length
+  // Three or more Plumas share the right side, so the header, the last-seen line and every entry name each one.
+  const shown = m.members ?? []
+  const many = shown.length > 2
   const voucher = (e: Entry) => setSheet({ title: `Entry No. ${e.no}`, body: (
     <dl>
       <dt>When</dt><dd>{rel(e.at, now)}, {abs(e.at)}</dd>
@@ -186,7 +194,7 @@ export function TetherLogView({ model: m, mode, checkedBy, aboutHref, notice, ho
       row += sit.length
       const day = dayRow(e, `d${e.seq}`, row)
       if (day) { cells.push(...day); row++ }
-      const body = <EntryBody e={e} now={now} open={voucher} />
+      const body = <EntryBody e={e} now={now} open={voucher} many={many} />
       cells.push(<div key={`l${e.seq}`} className="tl-cell" style={{ gridRow: row }}>{e.side === 'left' ? body : null}</div>)
       cells.push(<div key={`r${e.seq}`} className="tl-cell tl-r" style={{ gridRow: row }}>{e.side === 'right' ? body : null}</div>)
       row++
@@ -203,7 +211,7 @@ export function TetherLogView({ model: m, mode, checkedBy, aboutHref, notice, ho
             {/* A shared page keeps the bar to the name; its lead sentence defines it. */}
             {/* The room is the place; a tether is temporary. A shared page keeps the bar to the word. */}
             <div className="tl-bar"><b>{mode === 'shared' ? TERMS.room.label : say([{ term: 'room' }], w)}</b><span suppressHydrationWarning>{dayKey(m.from) === dayKey(m.to) ? dayLabel(m.from) : `${dayLabel(m.from)} to ${dayLabel(m.to)}`}</span></div>
-            {m.right && <p className="tl-done">{say(COPY.whatIs, w)}{andList(m.people)}.</p>}
+            {m.right && <p className="tl-done">{say([`${countWord(many ? shown.length : 2)} `, ...COPY.whatIs], w)}{andList(m.people)}.</p>}
             {mode === 'shared' && <p className="tl-done">{say(COPY.sharedLead, w)} {aboutHref && <><a href={aboutHref}>{say(COPY.sharedAbout, w)}</a>.</>}</p>}
             <p className="tl-done tl-count">{m.sittings.length} {say([{ term: 'tetheredSupersession', plural: m.sittings.length !== 1, lower: true }], w)}</p>
             <h1 className="tl-intent">{m.name}</h1>
@@ -213,7 +221,7 @@ export function TetherLogView({ model: m, mode, checkedBy, aboutHref, notice, ho
               <div className="tl-state">{m.standing.state === 'Waiting' && <span className="tl-gem" />}{m.standing.state}<When at={m.standing.at} now={now} stack right /></div>
               <p>{m.standing.line}</p>
               {m.chief && <p className="tl-chief"><b>Led by</b> {m.chief.name}, for {m.chief.answersTo}</p>}
-              {mode === 'member' && m.right && <p suppressHydrationWarning>{m.left.name}: {m.left.lastSeenAt ? `last seen ${rel(m.left.lastSeenAt, now)}` : 'not seen yet'}. {m.right.name}: {m.right.lastSeenAt ? `last seen ${rel(m.right.lastSeenAt, now)}` : 'not seen yet'}.</p>}
+              {mode === 'member' && m.right && <p suppressHydrationWarning>{(many ? shown : [m.left, m.right]).map((x) => `${x.name}: ${x.lastSeenAt ? `last seen ${rel(x.lastSeenAt, now)}` : 'not seen yet'}.`).join(' ')}</p>}
             </div>
             {notice}
             <div className="tl-acts">
@@ -245,7 +253,8 @@ export function TetherLogView({ model: m, mode, checkedBy, aboutHref, notice, ho
         <div className="tl-head" ref={head}>
           <div className="tl-side"><b>{m.left.name}</b><small>Answers to {m.left.answersTo}</small><output>{counted('left')}</output></div>
           <div className="tl-at" aria-hidden="true">{at}</div>
-          {m.right && <div className="tl-side tl-r"><b>{m.right.name}</b><small>Answers to {m.right.answersTo}</small><output>{counted('right')}</output></div>}
+          {m.right && !many && <div className="tl-side tl-r"><b>{m.right.name}</b><small>Answers to {m.right.answersTo}</small><output>{counted('right')}</output></div>}
+          {many && <div className="tl-sides">{shown.filter((x) => x.side === 'right').map((x) => <div key={x.id} className="tl-side tl-r"><b>{x.name}</b><small>Answers to {x.answersTo}</small><output>{countedBy(x.id)}</output></div>)}</div>}
         </div>
 
         <main className="tl-book" ref={book}>
