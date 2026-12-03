@@ -154,3 +154,21 @@ describe('what the room screenshots showed (2026-11-07)', () => {
     expect(member).toMatch(/>Two </)
   })
 })
+
+describe('a room of three Plumas', () => {
+  const cara = { id: 'a-cara', name: "Cara's Pluma", answersTo: 'cara', answersToName: 'Cara', lastSeenAt: storyFixture.events[0].at + 1 }
+  const three = tetherLog({ ...storyFixture, members: [...storyFixture.members, cara], events: [...storyFixture.events, { seq: 99, type: 'step', by: 'a-cara', at: storyFixture.events[0].at + 99 * 60000, text: 'Tested the watering timer on a real tap.' }] })
+  const html = renderToStaticMarkup(<TetherLogView model={three} mode="member" checkedBy="host" />)
+  it('says Three, not Two', () => {
+    expect(html).toMatch(/>Three </)
+    expect(html).not.toMatch(/>Two </)
+  })
+  it('shows the third Pluma in the header, in last seen, and on its own entries', () => {
+    expect(html).toMatch(/<b>Cara(&#x27;|')s Pluma<\/b>/)
+    expect(html).toMatch(/Cara(&#x27;|')s Pluma: last seen/)
+    expect(html).toMatch(/class="tl-by">Cara(&#x27;|')s Pluma</)
+  })
+  it('keeps a two-Pluma page as it was: no byline on entries', () => {
+    expect(member).not.toContain('class="tl-by"')
+  })
+})

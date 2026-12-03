@@ -27,6 +27,8 @@ export type Side = 'left' | 'right'
 
 export type Entry = {
   no: number; seq: number; kind: EntryKind; side: Side; who: string; at: number; check: Check
+  /** The member that posted it: with three or more Plumas, a side holds more than one. */
+  memberId: string
   text?: string; words?: string; saidBy?: string; carriedBy?: string; verdict?: string
   rejected?: string; reason?: string; proof: Proof[]
   /** Entry numbers, never seqs: what a reader sees. */
@@ -48,6 +50,8 @@ export type TetherLogModel = {
   from: number; to: number
   standing: Standing; settled: Settled[]; open: Open[]; story: string[]
   left: SideCount; right: SideCount | null; handoffs: number
+  /** Every Pluma still in the room, in join order, each with its own entry count. */
+  members: (SideCount & { id: string; side: Side })[]
   entries: Entry[]; conversation: ConversationLine[]; library: TetherContextItem[]; signatures: Signatures
   sittings: Sitting[]
   /** Who leads, in a room of three or more (supersuit-dev#2756): the chief's Pluma and the person it answers to. Null otherwise. */

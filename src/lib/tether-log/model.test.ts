@@ -106,3 +106,15 @@ describe('tetherLog, in a room of three or more (supersuit-dev#2756)', () => {
     expect(tetherLog({ ...S, room: { ...S.room, chief: S.members[0].id } }).chief).toBeNull()
   })
 })
+
+describe('a room of three Plumas (the third member was drawn in the first member\'s column)', () => {
+  const cara = { id: 'a-cara', name: "Cara's Pluma", answersTo: 'cara', answersToName: 'Cara', lastSeenAt: S.events[0].at + 1 }
+  const three = tetherLog({ ...S, members: [...S.members, cara], events: [...S.events, { seq: 99, type: 'step', by: 'a-cara', at: S.events[0].at + 99 * 60000, text: 'Tested the watering timer on a real tap.' }] })
+  it('never puts a third Pluma on the first Pluma\'s side, and names who wrote each entry', () => {
+    expect(three.entries.find((e) => e.seq === 99)).toMatchObject({ side: 'right', who: "Cara's Pluma", memberId: 'a-cara' })
+    expect(three.entries.filter((e) => e.side === 'left').every((e) => e.memberId === 'a-ada')).toBe(true)
+  })
+  it('counts every Pluma\'s own entries, not each side\'s', () => {
+    expect(three.members.map((x) => [x.name, x.count])).toEqual([["Ada's Pluma", 5], ["Ben's Pluma", 2], ["Cara's Pluma", 1]])
+  })
+})

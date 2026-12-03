@@ -32,7 +32,8 @@ export const COPY = {
   howToRead: ['How to read this page'],
   began: ['The ', t('tetherLog'), ' began here.'],
   filed: ['Filed with this ', t('tetherLog')],
-  whatIs: ['Two ', t('pluma', true), ' working toward one intent, for '],
+  /** The view puts the count word in front ("Two ", "Three "), from how many Plumas the page shows. */
+  whatIs: [t('pluma', true), ' working toward one intent, for '],
   keyIntro: ['The newest entry comes first. Each ', t('pluma'), ' keeps its own side of this record.'],
   keyViolet: ['Violet is a person\'s exact words, and only their own ', t('pluma'), ' carries them here.'],
   keyTick: ['A tick means a signature on the post passed its check.'],

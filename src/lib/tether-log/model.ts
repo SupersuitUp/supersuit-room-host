@@ -15,7 +15,9 @@ export function tetherLog(input: TetherInput): TetherLogModel {
   const memberOf = (id: string) => members.find((m) => m.id === id)
   const nameOf = (id: string) => (id === 'host' ? 'The host' : memberOf(id)?.name ?? 'another member')
   // A shared page leaves some members out, so an id it does not show is "another member", never "former".
-  const sideOf = (id: string): Side => (members.findIndex((m) => m.id === id) % 2 === 1 ? 'right' : 'left')
+  // The first Pluma keeps the left side and every other Pluma the right, so a third Pluma's work is never
+  // drawn as the first one's (it was, by index parity, until 2026-12-03); each entry names who wrote it.
+  const sideOf = (id: string): Side => (members.findIndex((m) => m.id === id) >= 1 ? 'right' : 'left')
   const checkOf = (e: TetherEvent): Check => checks[e.seq] ?? 'unsigned'
 
   const shown = events.filter((e) => ENTRY_TYPES.has(e.type))
@@ -24,7 +26,7 @@ export function tetherLog(input: TetherInput): TetherLogModel {
   for (const e of shown) for (const seq of (e.reverses as number[] | undefined) ?? []) reversedBy.set(seq, noOf.get(e.seq)!)
 
   const entry = (e: TetherEvent): Entry => {
-    const base = { no: noOf.get(e.seq)!, seq: e.seq, side: sideOf(e.by), who: nameOf(e.by), at: e.at, check: checkOf(e), proof: [] as Proof[], reversedBy: reversedBy.get(e.seq),
+    const base = { no: noOf.get(e.seq)!, seq: e.seq, side: sideOf(e.by), memberId: e.by, who: nameOf(e.by), at: e.at, check: checkOf(e), proof: [] as Proof[], reversedBy: reversedBy.get(e.seq),
       reverses: ((e.reverses as number[] | undefined) ?? []).flatMap((s) => (noOf.has(s) ? [noOf.get(s)!] : [])) }
     if (e.redacted) return { ...base, kind: 'redacted' }
     const person = firstName(memberOf(e.by))
@@ -118,6 +120,7 @@ export function tetherLog(input: TetherInput): TetherLogModel {
     people: active.map(firstName), from: room.createdAt, to: lastAt,
     standing, settled, open, story,
     left: sideCount(members[0], 'left'), right: members[1] ? sideCount(members[1], 'right') : null, handoffs,
+    members: active.map((x) => ({ id: x.id, side: sideOf(x.id), name: x.name, answersTo: firstName(x), count: entries.filter((e) => e.memberId === x.id).length, lastSeenAt: x.lastSeenAt })),
     entries, conversation, library: (input.context ?? []).filter((c) => !c.retired), signatures, sittings,
   }
 }
