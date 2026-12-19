@@ -23,7 +23,7 @@ import { CRC32C_B64 } from './crc32c'
 import { contextPath, contextPrefix, type ObjectStore } from './object-store'
 import { HOUSEKEEPING_DECLARATION } from './housekeeping'
 import { checkEvents, type Check } from './checks'
-import { CODE_REFUSED, openAccountInvite, type AccountDoor } from './account-invites'
+import { CODE_REFUSED, openAccountInvite, sweepAccountRows, type AccountDoor } from './account-invites'
 export { HOUSEKEEPING_DECLARATION }
 import {
   MAX_MEMBERS, OBJECTIVE_STATUSES,
@@ -199,6 +199,8 @@ export async function createInvite(ctx: Ctx, by: Inviter, roomId: string, p: { n
       const m = await memberOf(tx, by, roomId)
       room = m.room
       inviter = m.member.id
+      // A guest came in by one account-bound invite, for one computer. Another one it let in would outlive its removal.
+      if (m.member.provenBy === 'account') throw new Refusal('a guest who joined by account invites nobody; ask the person who started the room', 403)
       // A member invites a Pluma only for its own person; the host operator may name anyone (second review, finding 1).
       if (!p.open && !p.handle && p.answersTo !== m.member.answersTo) throw new Refusal('a Pluma invites another Pluma only for its own person', 403)
       inviterProven = m.member.proven === true
@@ -1342,7 +1344,7 @@ const OBJECT_PATH = /^rooms\/([^/]+)\/context\/([0-9a-f]{64})$/
 export async function housekeep(ctx: Ctx) {
   const objects = objectsOf(ctx)
   const now = ctx.now()
-  const out = { closedRoomsPurged: 0, unclaimedDeleted: 0, retiredDeleted: 0, orphanDeleted: 0 }
+  const out = { closedRoomsPurged: 0, unclaimedDeleted: 0, retiredDeleted: 0, orphanDeleted: 0, accountRowsDeleted: await sweepAccountRows(ctx) }
   const roomDocs = new Map((await ctx.store.list('rooms')).map((r) => [r.id, r.data]))
   for (const [id, r] of roomDocs) {
     if (r.state === 'closed' && typeof r.closedAt === 'number' && now - r.closedAt > AFTER_CLOSE_MS && !r.contextPurgedAt) {

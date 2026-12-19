@@ -6,7 +6,7 @@ export function memberLabel(members: Member[], id: string): { name: string; note
   const m = members.find((x) => x.id === id)
   if (!m) return { name: 'a former member', note: '' }
   if (m.retired) return { name: m.name, note: 'retired' }
-  const answers = `answers to ${m.answersToName ?? m.answersTo}`
+  const answers = `answers to ${m.answersToName ?? m.answersTo}${m.provenBy === 'account' ? ', a name they typed' : ''}`
   return { name: m.name, note: m.test ? `test identity, ${answers}` : answers }
 }
 

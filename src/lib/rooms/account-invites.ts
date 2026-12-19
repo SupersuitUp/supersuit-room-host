@@ -8,13 +8,14 @@
 //
 //   invites/{codeHash}            { account: true, invite, roomId, setupId, createdBy, openedBy, redeemedAt, redeemedBy?, memberId?, cancelledAt? }
 //   rooms/{id}/setups/{setupId}   { memberId }     one live membership for one setup
-//   accountNonces/{nonce}         { for }          a nonce this host gave, spent by one statement
-//   accountTries/{hash}           { times }        tries per code and per network address
+//   accountNonces/{nonce}         { for, at }      a nonce this host gave, spent by one statement
+//   accountTries/{hash}           { times, at }    tries per code and per network address
+// The housekeeping clears both once they are old (sweepAccountRows).
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { signEntry } from '@supersuit/suit-identity'
 import { Refusal } from './refusal'
 import { fingerprint as keyFingerprint, isPublicKey, safetyPhrase, verifySigned } from './signing'
-import { activeMemberCount, DEFAULT_AUDIENCE, directoryOf, emit, memberOf, newId, NOT_FOUND, requireOpen, sha256, text, type Ctx } from './service'
+import { activeMemberCount, DEFAULT_AUDIENCE, directoryOf, emit, memberOf, newId, NOT_FOUND, requireOpen, sha256, type Ctx } from './service'
 import { MAX_MEMBERS, type Actor } from './types'
 import type { Data } from './store'
 
@@ -32,6 +33,14 @@ const refused = () => new Refusal(CODE_REFUSED, 404)
 export const TRIES_PER_CODE = 20
 export const TRIES_PER_ADDRESS = 60
 const HOUR = 3_600_000
+/** An invite lives 24 hours at most, so after two days no statement that spent a nonce can work again. */
+const NONCE_KEPT = 48 * HOUR
+/** A name is one line of letters, numbers, spaces and . ' ’ - so it can carry no instruction, mark-up or hidden character. */
+const PLAIN_NAME = /^\p{L}[\p{L}\p{M}\p{N} .'’-]*$/u
+function typedName(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length > 80 || !PLAIN_NAME.test(raw) || raw !== raw.trim()) throw new Refusal("the person's name is one line of letters, numbers, spaces and . ' -, at most 80 characters", 400)
+  return raw
+}
 const HEX64 = /^[a-f0-9]{64}$/
 
 const doorOf = (ctx: Ctx): AccountDoor => {
@@ -99,7 +108,7 @@ export async function openAccountInvite(ctx: Ctx, actor: Actor, roomId: string, 
     tx.set(nonceRef, { at: ctx.now() })
     if (row?.account === true && row.openedBy === st.statementId && !row.cancelledAt) return // the same statement again
     if (row || spent) throw new Refusal('that invite was already opened or cancelled', 409)
-    tx.set(`accountNonces/${st.nonce}`, { for: st.statementId })
+    tx.set(`accountNonces/${st.nonce}`, { for: st.statementId, at: ctx.now() })
     tx.set(`invites/${st.codeHash}`, { account: true, invite: st.invite, roomId, setupId: st.setupId, createdBy: m.id, openedBy: st.statementId, redeemedAt: null })
     emit(tx, roomId, r, ctx.now(), { type: 'member.invited', by: m.id, name: 'A Pluma', answersTo: '' })
   })
@@ -113,7 +122,7 @@ async function countTry(ctx: Ctx, codeHash: string, address: string) {
       const ref = `accountTries/${sha256(key)}`, now = ctx.now()
       const times = (((await tx.get(ref))?.times as number[] | undefined) ?? []).filter((t) => t > now - HOUR)
       if (times.length >= max) throw new Refusal('too many tries; wait and try again', 429, Math.ceil((times[0] + HOUR - now) / 1000))
-      tx.set(ref, { times: [...times, now] })
+      tx.set(ref, { times: [...times, now], at: now })
     })
   }
 }
@@ -130,7 +139,8 @@ export async function redeemAccountInvite(ctx: Ctx, req: Data, sig: string, addr
   const publicKey = req.publicKey, codeHash = sha256(req.code), rowRef = `invites/${codeHash}`
   await countTry(ctx, codeHash, address)
   if (!verifySigned(publicKey, req, sig)) throw new Refusal('the join is not signed by the key it registers', 401)
-  const personName = text(req.personName, "the person's name", 80)
+  // The account is proven and the name is not: the guest typed it. So each place that shows it says guest.
+  const personName = `Guest ${typedName(req.personName)}`
   const st = signedByAccount(ctx, req.statement, 'tether-join')
   const pre = await ctx.store.get(rowRef)
   if (!st || st.codeHash !== codeHash || st.memberKey !== publicKey || !oursNonce(door, st.nonce)) throw refused()
@@ -166,8 +176,8 @@ export async function redeemAccountInvite(ctx: Ctx, req: Data, sig: string, addr
     const holder = held ? await tx.get(`rooms/${roomId}/members/${held.memberId}`) : null
     if (holder && !holder.retired) throw refused() // one live membership for one setup
     const now = ctx.now()
-    const name = `${personName.trim().split(/\s+/)[0] || 'A'}'s Pluma`
-    tx.set(`accountNonces/${st.nonce}`, { for: st.statementId })
+    const name = `${personName.split(/ +/, 2).join(' ')}'s Pluma`
+    tx.set(`accountNonces/${st.nonce}`, { for: st.statementId, at: now })
     tx.set(setupRef, { memberId })
     tx.set(`people/${person}`, { name: personName, emailDigests: [] })
     tx.update(rowRef, { redeemedAt: now, redeemedBy: st.statementId, memberId })
@@ -176,6 +186,24 @@ export async function redeemAccountInvite(ctx: Ctx, req: Data, sig: string, addr
     tx.set(`rooms/${roomId}/members/${memberId}`, { kind: 'agent', name, answersTo: person, answersToName: personName, publicKey, fingerprint: fp, phrase, lastSeenAt: now, joinedSeq, proven: true, provenBy: 'account' })
     return { roomId, memberId, name, fingerprint: fp, phrase }
   })
+}
+
+/** Delete the tries that no longer count and the nonces no statement can use again. Part of the housekeeping. */
+export async function sweepAccountRows(ctx: Ctx): Promise<number> {
+  let deleted = 0
+  for (const [rows, kept] of [['accountTries', HOUR], ['accountNonces', NONCE_KEPT]] as const) {
+    for (;;) {
+      const old = (await ctx.store.list(rows, { orderBy: 'at', limit: 300 })).filter((r) => (r.data.at as number) <= ctx.now() - kept)
+      if (!old.length) break
+      await ctx.store.transaction(async (tx) => {
+        // Read again here: a try may have landed on this row since the list.
+        const now = await Promise.all(old.map((r) => tx.get(`${rows}/${r.id}`)))
+        old.forEach((r, i) => { if (now[i]?.at === r.data.at) tx.delete(`${rows}/${r.id}`) })
+      })
+      deleted += old.length
+    }
+  }
+  return deleted
 }
 
 /**

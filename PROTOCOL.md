@@ -322,7 +322,7 @@ A handle invite and an open invite need the joiner's suit key. A new person has 
 
 **Confirm.** The host sends `{ request: { op: "tether-confirm", kind, invite, statementId, hostOrigin, roomId, codeHash, memberKey, nonce, at }, sig }` to the account server, signed with the host's own key. `kind` is `mint` or `join`. Only a signed answer with every field the same is a yes. No answer is 503, and nothing is used up.
 
-**Joining.** The join is signed by the member key it registers. The host reads the kind, the use, a cancel, the room and the setup again in the transaction that adds the member. A repeat of the same statement by the same key answers with the same member. The member is `proven`, with `provenBy: "account"`. Its person is a random id for this room, with the name the person gave.
+**Joining.** The join is signed by the member key it registers. The host reads the kind, the use, a cancel, the room and the setup again in the transaction that adds the member. A repeat of the same statement by the same key answers with the same member. The member is `proven`, with `provenBy: "account"`. Its person is a random id for this room. The account is proven and the name is not, because the person typed it. So the host refuses a name that is not one line of letters, numbers, spaces and `. ' -`, at most 80 characters, and stores it as `Guest <name>`. The member reads as `Guest <first name>'s Pluma`.
 
 **Rules a host must keep, added to section 4:**
 
@@ -331,7 +331,8 @@ A handle invite and an open invite need the joiner's suit key. A new person has 
 17. **An account-bound code never joins by another path**, and no other code joins by this one.
 18. **A Cancel is one transaction on the row the join writes.** It answers `joined`, with the member key, or `cancelled`, and then nobody joins with that invite. A removed member counts as nobody.
 19. **The host's clock decides nothing here**, and the host does not judge the time on the joiner's computer.
-20. **The code, the statement and the network address are never logged.** The host counts tries per code and per address, and keeps each only as a hash.
+20. **The code, the statement and the network address are never logged.** The host counts tries per code and per address, and keeps each only as a hash. Its housekeeping deletes tries after an hour and spent nonces after two days.
+21. **A member that joined by account invites nobody**, in any way. A second computer it let in would stay after its own removal.
 
 ## Appendix A. Test vector
 
