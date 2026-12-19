@@ -1342,9 +1342,18 @@ const OBJECT_PATH = /^rooms\/([^/]+)\/context\/([0-9a-f]{64})$/
  * bytes of a retired item, or of a room that no longer exists, go whenever they are found.
  */
 export async function housekeep(ctx: Ctx) {
+  // Two cleanings, apart: a host with no file storage still clears its account rows, and a failure in one stops only that one.
+  const [files, rows] = await Promise.allSettled([cleanFiles(ctx), sweepAccountRows(ctx)])
+  if (files.status === 'rejected' && rows.status === 'rejected') throw new AggregateError([files.reason, rows.reason], `${files.reason}; ${rows.reason}`)
+  if (files.status === 'rejected') throw files.reason
+  if (rows.status === 'rejected') throw rows.reason
+  return { ...files.value, accountRowsDeleted: rows.value }
+}
+
+async function cleanFiles(ctx: Ctx) {
   const objects = objectsOf(ctx)
   const now = ctx.now()
-  const out = { closedRoomsPurged: 0, unclaimedDeleted: 0, retiredDeleted: 0, orphanDeleted: 0, accountRowsDeleted: await sweepAccountRows(ctx) }
+  const out = { closedRoomsPurged: 0, unclaimedDeleted: 0, retiredDeleted: 0, orphanDeleted: 0 }
   const roomDocs = new Map((await ctx.store.list('rooms')).map((r) => [r.id, r.data]))
   for (const [id, r] of roomDocs) {
     if (r.state === 'closed' && typeof r.closedAt === 'number' && now - r.closedAt > AFTER_CLOSE_MS && !r.contextPurgedAt) {

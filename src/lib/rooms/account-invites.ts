@@ -35,10 +35,12 @@ export const TRIES_PER_ADDRESS = 60
 const HOUR = 3_600_000
 /** An invite lives 24 hours at most, so after two days no statement that spent a nonce can work again. */
 const NONCE_KEPT = 48 * HOUR
-/** A name is one line of letters, numbers, spaces and . ' ’ - so it can carry no instruction, mark-up or hidden character. */
+/** A name is one line of letters, numbers, spaces and . ' ’ - with no mark-up and no character that shows as nothing. It can
+ *  still be a plain sentence, so it is short, and every reader treats it as words a stranger typed. */
+const NAME_MAX = 40
 const PLAIN_NAME = /^\p{L}[\p{L}\p{M}\p{N} .'’-]*$/u
 function typedName(raw: unknown): string {
-  if (typeof raw !== 'string' || raw.length > 80 || !PLAIN_NAME.test(raw) || raw !== raw.trim()) throw new Refusal("the person's name is one line of letters, numbers, spaces and . ' -, at most 80 characters", 400)
+  if (typeof raw !== 'string' || raw.length > NAME_MAX || !PLAIN_NAME.test(raw) || /\p{Default_Ignorable_Code_Point}/u.test(raw) || raw !== raw.trim()) throw new Refusal("the person's name is one line of letters, numbers, spaces and . ' -, at most 40 characters, and each one shows", 400)
   return raw
 }
 const HEX64 = /^[a-f0-9]{64}$/
