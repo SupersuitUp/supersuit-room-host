@@ -247,6 +247,16 @@ describe('an account-bound invite', () => {
     expect(store.docs.get(`rooms/${ada.roomId}`)!.contextPurgedAt).toBe(t)
   })
 
+  it('keeps the mark on a typed name in the log that a share shows', async () => {
+    const k = pluma(), r = await send(await joinBody(await opened(), k)), ben = { ...k, memberId: r.memberId, roomId: r.roomId }
+    const upTo = store.docs.get(`rooms/${ada.roomId}`)!.seq as number
+    const { share } = await post(ctx, ada, 'share.request', { upTo }) as { share: string }
+    const { token } = await post(ctx, ben, 'share.approve', { share }) as { token: string }
+    const { members: shown } = (await rooms.readShare(ctx, token))!
+    expect(memberLabel(shown, r.memberId).note).toBe('answers to Guest Ben Stone, a name they typed')
+    expect(memberLabel(shown, ada.memberId).note).toBe('answers to Ada Byron')
+  })
+
   it('is closed on this host until a founder pins a key and sets its own', async () => {
     expect(ACCOUNT_KEYS).toEqual({}); expect(accountDoor({ ROOMS_HOST_KEY: 'x' })).toBeUndefined(); expect(accountDoor({}, { k1: 'x' })).toBeUndefined()
     const i = await mint(), b = await joinBody(i); ctx.account = undefined

@@ -1293,7 +1293,7 @@ export async function readShare(ctx: Ctx, token: string): Promise<SharedRoom | n
   const created = events.find((e) => e.type === 'room.created')
   return {
     room: { id: roomId, name: String(created?.name ?? room.name), state: events.some((e) => e.type === 'room.closed') ? 'closed' : 'open', createdAt: created?.at ?? (room.createdAt as number) },
-    members: people.map((m) => ({ id: m.id, kind: 'agent', name: m.name, answersTo: m.answersTo, answersToName: m.answersToName })),
+    members: people.map((m) => ({ id: m.id, kind: 'agent', name: m.name, answersTo: m.answersTo, answersToName: m.answersToName, ...(m.provenBy ? { provenBy: m.provenBy } : {}) })),
     objectives: objectivesAt(kept),
     events: shown.map(({ post: _p, sig: _s, attachments: _a, context: _c, ...rest }) => rest as RoomEvent),
     checks,
