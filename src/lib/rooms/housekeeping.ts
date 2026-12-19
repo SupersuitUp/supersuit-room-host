@@ -3,7 +3,7 @@
 // empty; housekeep() in service.ts deletes exactly what this says it deletes. No server imports: the
 // page reads it too.
 export const HOUSEKEEPING_DECLARATION = {
-  protocol: '0.4',
+  protocol: '0.5',
   docs: 'https://rooms.supersuit.co/about',
   housekeeping: { limits: {}, whileOpen: 'keep', textAfterClose: 'keep', afterCloseDays: 30, unclaimedUploadDays: 7, memberMayDelete: true, ownerMayDeleteRoom: true },
 } as const

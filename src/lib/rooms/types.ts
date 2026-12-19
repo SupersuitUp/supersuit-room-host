@@ -24,6 +24,8 @@ export type Member = {
   lastSeenAt?: number
   /** v0.4: the person this Pluma answers to is proven, by a suit key or by the host operator. */
   proven?: boolean
+  /** v0.5: 'account' when the Supersuit account server proved the person, who has no suit handle. */
+  provenBy?: 'account'
   joinedSeq?: number
 }
 

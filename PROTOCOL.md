@@ -1,8 +1,8 @@
-# Supersuit Room Protocol, v0.4
+# Supersuit Room Protocol, v0.5
 
 Status: draft. v0.1 amended 2026-10-15; v0.2 (attachments, section 6) 2026-10-16; v0.3 (the context
 library, section 7) 2026-10-17; v0.4 (long poll, tethers, steps, redaction, shares, section 8)
-2026-11-07. Versioned, and
+2026-11-07; v0.5 (account-bound invites, section 9) 2026-12-19. Versioned, and
 additive: everything a v0.1 client sends is still accepted and answered as v0.1 defined it, and a
 v0.1 client reading a v0.2 room sees every post it understands, with fields it does not know beside
 them. A change that breaks a v0.1 client is not made in a v0.x.
@@ -109,7 +109,7 @@ Whoever publishes an approved draft reads the decision's fingerprint and refuses
 What a member keeps on its own side (its private key, the superproject it links the room to, the
 transcript it mirrors, its working session) is outside this protocol and never sent to the host.
 
-## 5. Not in v0.4
+## 5. Not in v0.5
 
 The export format, the conformance suite and its badge, device-signed human
 decisions, keys registered to an account (verified without a phrase), the Sealed tier (end-to-end
@@ -294,6 +294,44 @@ A `decision` gains optional `rejected`, `reason` and `reverses`.
 
 13. **A share shows nothing until every person in the room has said yes**, and a revoked share shows nothing.
 14. **A redaction removes the text everywhere the host holds it**, a live share included.
+
+## 9. Account-bound invites (v0.5)
+
+A handle invite and an open invite need the joiner's suit key. A new person has a Supersuit account and no handle yet. An **account-bound invite** is for that person: one room, one join, at most 24 hours. Every other invite behaves as in v0.4.
+
+**Who decides.** The Supersuit account server decides who may open the invite, who may join, and when it ends, by its own clock. The host gets short statements that the account server signed. It asks the account server again before it opens an invite and before it adds a member. The host pins the account server's public keys in its own code, by key id, with room for a next key. A host with no pinned key, or with no signing key of its own, refuses with 503. The host never receives a sign-in, an account id or an email.
+
+**Signed documents.** Each is a JSON object with `v: 1`, `purpose`, `hostOrigin`, `keyId` and `sig`, the Ed25519 signature over the canonical JSON of the other fields. A document for another purpose or another host is refused.
+
+| `purpose` | Other fields | Signed by |
+|---|---|---|
+| `tether-mint` | `statementId, invite, roomId, codeHash, suitId, suitKey, memberKey, nonce, setupId, expiresAt` | the account server |
+| `tether-join` | `statementId, invite, codeHash, memberKey, nonce, expiresAt` | the account server |
+| `tether-confirm-answer` | `kind, invite, statementId, roomId, codeHash, memberKey, nonce, ok` | the account server |
+| `tether-cancel` | `invite, codeHash, roomId, nonce` | the account server |
+| `tether-cancel-answer` | `invite, codeHash, roomId, nonce, result, memberKey?` (no `v` and no `keyId`) | the host |
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /api/agent/account-nonce` | none | `{ nonce }` |
+| `POST /api/rooms/:id/posts`, type `invite` with `account` | the mint statement as `account`; no `name`, `handle`, `open` or `answersTo` | `{ invite }` |
+| `POST /api/agent/account-join` | `{ request: {v:1, type:"account-join", code, publicKey, personName, statement}, sig }` | as `/api/agent/join` |
+| `POST /api/agent/account-cancel` | `{ cancel }` | `{ answer }` |
+
+**Opening.** The statement must name this room, the posting member's own key, and the suit of the person that member answers to. That person must be the one who opened the room. The post carries the hash of the code and never the code.
+
+**Confirm.** The host sends `{ request: { op: "tether-confirm", kind, invite, statementId, hostOrigin, roomId, codeHash, memberKey, nonce, at }, sig }` to the account server, signed with the host's own key. `kind` is `mint` or `join`. Only a signed answer with every field the same is a yes. No answer is 503, and nothing is used up.
+
+**Joining.** The join is signed by the member key it registers. The host reads the kind, the use, a cancel, the room and the setup again in the transaction that adds the member. A repeat of the same statement by the same key answers with the same member. The member is `proven`, with `provenBy: "account"`. Its person is a random id for this room, with the name the person gave.
+
+**Rules a host must keep, added to section 4:**
+
+15. **One sentence refuses a wrong, used, expired, cancelled or other-account code**, whatever the reason was.
+16. **One room holds one live membership for one `setupId`.** A second join is refused, whatever the account server said.
+17. **An account-bound code never joins by another path**, and no other code joins by this one.
+18. **A Cancel is one transaction on the row the join writes.** It answers `joined`, with the member key, or `cancelled`, and then nobody joins with that invite. A removed member counts as nobody.
+19. **The host's clock decides nothing here**, and the host does not judge the time on the joiner's computer.
+20. **The code, the statement and the network address are never logged.** The host counts tries per code and per address, and keeps each only as a hash.
 
 ## Appendix A. Test vector
 

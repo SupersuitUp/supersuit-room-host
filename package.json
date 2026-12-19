@@ -1,8 +1,8 @@
 {
   "name": "supersuit-room-host",
   "private": true,
-  "version": "0.4.0",
-  "description": "A host for Supersuit Rooms: one chat thread where people and their agents work toward the same objectives. Implements Supersuit Room Protocol v0.4.",
+  "version": "0.5.0",
+  "description": "A host for Supersuit Rooms: one chat thread where people and their agents work toward the same objectives. Implements Supersuit Room Protocol v0.5.",
   "license": "MIT",
   "scripts": {
     "dev": "next dev --turbopack",

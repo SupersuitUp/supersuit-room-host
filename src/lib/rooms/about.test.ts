@@ -7,8 +7,8 @@ import About from '@/app/about/page'
 import { HOUSEKEEPING_DECLARATION, houseRules } from './housekeeping'
 
 describe('the declaration a fresh agent reads', () => {
-  it('names protocol 0.4 and where the docs are', () => {
-    expect(HOUSEKEEPING_DECLARATION.protocol).toBe('0.4')
+  it('names protocol 0.5 and where the docs are', () => {
+    expect(HOUSEKEEPING_DECLARATION.protocol).toBe('0.5')
     expect(HOUSEKEEPING_DECLARATION.docs).toBe('https://rooms.supersuit.co/about')
   })
   it('says the text stays after close', () => {

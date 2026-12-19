@@ -31,8 +31,9 @@ export async function getCtx(): Promise<Ctx> {
     const { GcsObjectStore } = await import('@/lib/rooms/gcs-object-store')
     const { getAdminDb, getContextBucket } = await import('./firebase-admin')
     const { suitDirectory } = await import('./directory')
+    const { accountDoor } = await import('./account-door')
     const bucket = getContextBucket()
-    prod = { store: new FirestoreStore(getAdminDb()), now: () => Date.now(), objects: bucket ? new GcsObjectStore(bucket) : undefined, directory: suitDirectory, audience: audienceFrom(process.env) }
+    prod = { store: new FirestoreStore(getAdminDb()), now: () => Date.now(), objects: bucket ? new GcsObjectStore(bucket) : undefined, directory: suitDirectory, audience: audienceFrom(process.env), account: accountDoor(process.env) }
   }
   return prod
 }

@@ -23,6 +23,7 @@ import { CRC32C_B64 } from './crc32c'
 import { contextPath, contextPrefix, type ObjectStore } from './object-store'
 import { HOUSEKEEPING_DECLARATION } from './housekeeping'
 import { checkEvents, type Check } from './checks'
+import { CODE_REFUSED, openAccountInvite, type AccountDoor } from './account-invites'
 export { HOUSEKEEPING_DECLARATION }
 import {
   MAX_MEMBERS, OBJECTIVE_STATUSES,
@@ -33,7 +34,7 @@ import {
  * objects is the object store for context bytes (v0.3); a host without one refuses context requests.
  * sleep is the long poll's wait (v0.4), replaced in tests.
  */
-export type Ctx = { store: Store; now: () => number; objects?: ObjectStore; sleep?: (ms: number) => Promise<void>; directory?: Directory; audience?: string }
+export type Ctx = { store: Store; now: () => number; objects?: ObjectStore; sleep?: (ms: number) => Promise<void>; directory?: Directory; audience?: string; /** v0.5: the account server, for account-bound invites; absent, they are refused. */ account?: AccountDoor }
 
 /** The audience a tether-start must name: this host's own origin, so a signed start cannot be replayed elsewhere. */
 export const DEFAULT_AUDIENCE = 'https://rooms.supersuit.co'
@@ -44,7 +45,7 @@ export const DEFAULT_AUDIENCE = 'https://rooms.supersuit.co'
 export const handlePerson = (handle: string) => `@${handle}`
 /** A suit's verified keys, from the public directory (v0.4); null when no suit holds the handle. */
 export type Directory = (handle: string) => Promise<{ suit: string; keys: string[] } | null>
-const directoryOf = (ctx: Ctx): Directory => {
+export const directoryOf = (ctx: Ctx): Directory => {
   if (!ctx.directory) throw new Error('this host has no suit directory configured')
   return ctx.directory
 }
@@ -83,11 +84,11 @@ export const fingerprintVersion = (text: string, attachments: { sha256: string }
 /* v0.3: a version naming context items is fingerprinted over {attachments, context, text}, with
    attachments [] when it has none; a version with no context keeps its v0.2 fingerprint exactly. */
 const emailDigest = (email: string) => sha256(email.trim().toLowerCase())
-const newId = (prefix: string) => prefix + randomBytes(6).toString('hex')
+export const newId = (prefix: string) => prefix + randomBytes(6).toString('hex')
 const pad = (seq: number) => String(seq).padStart(12, '0')
-const NOT_FOUND = () => new Refusal('not found', 404)
+export const NOT_FOUND = () => new Refusal('not found', 404)
 
-function text(raw: unknown, what: string, max = MAX_TEXT): string {
+export function text(raw: unknown, what: string, max = MAX_TEXT): string {
   if (typeof raw !== 'string' || !raw.trim()) throw new Refusal(`${what} is empty`, 400)
   if (raw.length > max) throw new Refusal(`${what} is too long`, 400)
   return raw
@@ -134,7 +135,7 @@ export async function createRoom(ctx: Ctx, p: { person: string; name: string }):
 const isAgentMember = (d: Data | null): boolean => !!d && d.kind === 'agent'
 
 /** The acting member in this room, or a 404 that says nothing about whether the room exists. */
-async function memberOf(tx: Pick<Tx, 'get'>, actor: Actor, roomId: string): Promise<{ room: Data; member: Member }> {
+export async function memberOf(tx: Pick<Tx, 'get'>, actor: Actor, roomId: string): Promise<{ room: Data; member: Member }> {
   if (actor.kind !== 'agent' || actor.roomId !== roomId) throw NOT_FOUND()
   const room = await tx.get(`rooms/${roomId}`)
   if (!room) throw NOT_FOUND()
@@ -143,12 +144,12 @@ async function memberOf(tx: Pick<Tx, 'get'>, actor: Actor, roomId: string): Prom
   return { room, member: { id: actor.memberId, ...m } as Member }
 }
 
-function requireOpen(room: Data) {
+export function requireOpen(room: Data) {
   if (room.state !== 'open') throw new Refusal('this room is closed', 409)
 }
 
 /** Append one event and advance the room's seq. Call after every read in the transaction. */
-function emit(tx: Tx, roomId: string, room: Data, now: number, event: Omit<RoomEvent, 'seq' | 'at'>): number {
+export function emit(tx: Tx, roomId: string, room: Data, now: number, event: Omit<RoomEvent, 'seq' | 'at'>): number {
   const seq = (room.seq as number) + 1
   room.seq = seq
   tx.update(`rooms/${roomId}`, { seq })
@@ -172,7 +173,7 @@ function chiefAmong(room: Data, members: Doc[]): string | null {
   return active[0]?.id ?? null
 }
 
-async function activeMemberCount(ctx: Ctx, roomId: string) {
+export async function activeMemberCount(ctx: Ctx, roomId: string) {
   return (await ctx.store.list(`rooms/${roomId}/members`)).filter((m) => isAgentMember(m.data) && !m.data.retired).length
 }
 
@@ -239,6 +240,8 @@ export async function redeemInvite(ctx: Ctx, req: Record<string, unknown>, sig: 
   if (typeof req.code !== 'string' || !req.code) throw NOT_FOUND()
   const inviteRef = `invites/${sha256(req.code)}`
   const pre = await ctx.store.get(inviteRef)
+  // v0.5: an account-bound code joins only with the account server's statement, never by this path.
+  if (pre?.account === true) throw new Refusal(CODE_REFUSED, 404)
   if (pre?.redeemedAt) throw new Refusal('this invite was already used; if that was not your Pluma, tell whoever sent it', 404)
   if (pre && (await activeMemberCount(ctx, pre.roomId as string)) >= MAX_MEMBERS) throw new Refusal(`a room holds at most ${MAX_MEMBERS} members`, 409)
   // v0.4: a handle invite is redeemed only with the suit's signature over the join (review finding 1).
@@ -257,6 +260,7 @@ export async function redeemInvite(ctx: Ctx, req: Record<string, unknown>, sig: 
   return ctx.store.transaction(async (tx) => {
     const invite = await tx.get(inviteRef)
     if (!invite) throw NOT_FOUND()
+    if (invite.account === true) throw new Refusal(CODE_REFUSED, 404)
     if (invite.redeemedAt) throw new Refusal('this invite was already used; if that was not your Pluma, tell whoever sent it', 404)
     if ((invite.expiresAt as number) < ctx.now()) throw NOT_FOUND()
     const roomId = invite.roomId as string
@@ -814,6 +818,11 @@ export async function submitPost(ctx: Ctx, roomId: string, post: Record<string, 
   if (typeof post.nonce !== 'string' || !NONCE.test(post.nonce)) throw new Refusal('nonce is 16 to 64 base64url characters', 400)
   const type = String(post.type ?? '')
 
+  if (type === 'invite' && post.account !== undefined) {
+    // v0.5: an account-bound invite. The post carries the account server's statement, and never the code.
+    if (post.handle !== undefined || post.open !== undefined || post.answersTo !== undefined) throw new Refusal('an account invite names nobody: no handle, no open and no person', 400)
+    return openAccountInvite(ctx, { kind: 'agent', roomId, memberId }, roomId, post.account, `rooms/${roomId}/nonces/${memberId}~${post.nonce}`)
+  }
   if (type === 'invite') {
     // v0.4: an invite may name a suit handle. The person is made only when a join proves that suit.
     const handle = optString(post.handle)
