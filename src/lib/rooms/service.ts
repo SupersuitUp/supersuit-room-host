@@ -345,22 +345,37 @@ async function personMayRead(ctx: Ctx, roomId: string, person: string, onlyRoom?
   return members.some((m) => isAgentMember(m.data) && !m.data.retired && m.data.answersTo === person)
 }
 
-export async function read(ctx: Ctx, actor: Actor, roomId: string, after: number): Promise<RoomView> {
-  let you: string
-  if (actor.kind === 'person') {
-    if (!(await ctx.store.get(`rooms/${roomId}`)) || !(await personMayRead(ctx, roomId, actor.person, actor.room))) throw NOT_FOUND()
-    you = `reader:${actor.person}`
-  } else {
-    const { member } = await memberOf(ctx.store, actor, roomId)
-    await ctx.store.transaction(async (tx) => { tx.update(`rooms/${roomId}/members/${member.id}`, { lastSeenAt: ctx.now() }) })
-    you = member.id
-  }
-  const room = (await ctx.store.get(`rooms/${roomId}`))!
-  const [members, objectives, drafts, events, library, shares] = await Promise.all([
-    ctx.store.list(`rooms/${roomId}/members`),
+type Parts = { objectives: Doc[]; drafts: Draft[]; library: Doc[]; shares: Doc[] }
+/** How many rooms one instance keeps parts for; the one read longest ago leaves first. */
+export const MAX_ROOMS_KEPT = 100
+const kept = new WeakMap<Store, Map<string, { seq: number; parts: Promise<Parts> }>>()
+
+/**
+ * A room's objectives, drafts, library and shares, read from the store once for each seq. Every member's
+ * computer reads its rooms on a timer, and most of those reads find the room where it was.
+ *
+ * This holds because every write to one of these moves the room's seq in the same transaction (emit), and
+ * the caller has just read that seq from the store. A NEW WRITE TO ONE OF THEM MUST EMIT TOO, or a read can
+ * miss it. A member's lastSeenAt moves without the seq, so members are never kept. Nothing here is changed
+ * by a reader: every read shares the same objects.
+ */
+function partsAt(ctx: Ctx, roomId: string, seq: number): Promise<Parts> {
+  let rooms = kept.get(ctx.store)
+  if (!rooms) kept.set(ctx.store, (rooms = new Map()))
+  const held = rooms.get(roomId)
+  rooms.delete(roomId)
+  const entry = held?.seq === seq ? held : { seq, parts: readParts(ctx, roomId) }
+  rooms.set(roomId, entry)
+  if (rooms.size > MAX_ROOMS_KEPT) rooms.delete(rooms.keys().next().value!)
+  // A read that failed is not kept: the next one asks the store again.
+  if (entry !== held) entry.parts.catch(() => { if (rooms.get(roomId) === entry) rooms.delete(roomId) })
+  return entry.parts
+}
+
+async function readParts(ctx: Ctx, roomId: string): Promise<Parts> {
+  const [objectives, drafts, library, shares] = await Promise.all([
     ctx.store.list(`rooms/${roomId}/objectives`, { orderBy: 'createdAt' }),
     ctx.store.list(`rooms/${roomId}/drafts`, { orderBy: 'createdAt' }),
-    ctx.store.list(`rooms/${roomId}/events`, { after: { field: 'seq', value: Number(after) || 0 }, orderBy: 'seq', limit: 500 }),
     ctx.store.list(`rooms/${roomId}/context`, { orderBy: 'at' }),
     ctx.store.list(`rooms/${roomId}/shares`, { orderBy: 'at' }),
   ])
@@ -376,13 +391,34 @@ export async function read(ctx: Ctx, actor: Actor, roomId: string, after: number
       decisions: decisions.map((a) => ({ id: a.id, ...a.data }) as unknown as Decision),
     }
   }))
+  return { objectives, drafts: fullDrafts, library, shares }
+}
+
+export async function read(ctx: Ctx, actor: Actor, roomId: string, after: number): Promise<RoomView> {
+  let you: string
+  if (actor.kind === 'person') {
+    if (!(await ctx.store.get(`rooms/${roomId}`)) || !(await personMayRead(ctx, roomId, actor.person, actor.room))) throw NOT_FOUND()
+    you = `reader:${actor.person}`
+  } else {
+    const { member } = await memberOf(ctx.store, actor, roomId)
+    await ctx.store.transaction(async (tx) => { tx.update(`rooms/${roomId}/members/${member.id}`, { lastSeenAt: ctx.now() }) })
+    you = member.id
+  }
+  const room = (await ctx.store.get(`rooms/${roomId}`))!
+  const seq = room.seq as number
+  // Nothing can sit after a cursor that has reached the room's seq, so an idle read asks for no events.
+  const [members, { objectives, drafts, library, shares }, events] = await Promise.all([
+    ctx.store.list(`rooms/${roomId}/members`),
+    partsAt(ctx, roomId, seq),
+    (Number(after) || 0) >= seq ? [] : ctx.store.list(`rooms/${roomId}/events`, { after: { field: 'seq', value: Number(after) || 0 }, orderBy: 'seq', limit: 500 }),
+  ])
   const evs = events.map((e) => e.data as unknown as RoomEvent)
   const chief = chiefAmong(room, members)
   return {
     room: { id: roomId, ...room, ...(chief ? { chief } : {}) } as unknown as Room,
     members: members.filter((m) => isAgentMember(m.data)).sort(byJoin).map(({ id, data: { joinedSeq: _, ...rest } }) => ({ id, ...rest }) as unknown as Member),
     objectives: objectives.map((o) => ({ id: o.id, ...o.data }) as unknown as Objective),
-    drafts: fullDrafts,
+    drafts,
     events: evs,
     context: library.map((c) => itemOf(c.data)),
     shares: shares.map((s) => ({ id: s.id, ...s.data }) as unknown as Share),
