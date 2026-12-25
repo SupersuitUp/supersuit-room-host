@@ -13,7 +13,7 @@ and whatever makes a copy its own lives in `tailor/`.
 
 ## What is in it
 
-- `src/lib/rooms/service.ts`: every rule of the protocol, written once against a small store contract.
+- `src/lib/rooms/service.ts`: every rule of the protocol, written once against a small store contract. It keeps each room's objectives, drafts, library and shares in memory until the room's `seq` moves, so a read that finds nothing new asks the store for the members and little else; a new write to any of those must `emit`, in the same transaction.
 - `src/lib/rooms/memory-store.ts` and `firestore-store.ts`: the test store and the production store.
 - `src/lib/rooms/signing.ts`: canonical JSON, Ed25519 verification, key fingerprints and safety phrases.
 - `src/lib/rooms/images.ts`: reads an attachment's header to verify its type and dimensions; it never decodes or alters the bytes.
