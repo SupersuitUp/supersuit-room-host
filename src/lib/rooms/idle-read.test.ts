@@ -99,6 +99,39 @@ describe('a change is never missed', () => {
     expect(after).toEqual(await fresh(ada, before.cursor))
   })
 
+  // A post that commits after a read took the room's seq and before it listed the events.
+  const landsMidRead = (change: () => Promise<unknown>) => {
+    const real = store.get.bind(store)
+    let left = 2 // the member check reads the room first; the read's own seq comes from the second
+    store.get = async (path) => {
+      const data = await real(path)
+      if (path === `rooms/${roomId}` && --left === 0) { store.get = real; await change() }
+      return data
+    }
+  }
+  const newObjective = () => post(ctx, bo, 'objective', { title: 'Second.', done: 'Done.', owner: 'bo' })
+
+  it('a post that lands during a read arrives whole in the next one, never as an event without its objective', async () => {
+    const { cursor } = await readAt(ada, 0)
+    await post(ctx, ada, 'step', { text: 'So that the read lists events.' })
+    await readAt(bo, cursor)
+    landsMidRead(newObjective)
+    const during = await readAt(ada, cursor)
+    expect(during.objectives).toHaveLength(1)
+    expect(during.events.map((e) => e.type)).toEqual(['step'])
+    const next = await readAt(ada, during.cursor)
+    expect(next.objectives).toHaveLength(2)
+    expect(next.events.map((e) => e.type)).toEqual(['objective.created'])
+  })
+
+  it('a post that lands while the log is read is left out of both the log and its objectives', async () => {
+    await readAt(ada, 0)
+    landsMidRead(newObjective)
+    const log = await rooms.readLog(ctx, as(ada), roomId)
+    expect(log.objectives).toHaveLength(1)
+    expect(log.events.filter((e) => e.type === 'objective.created')).toHaveLength(1)
+  })
+
   it('a file added to the library, and a note on it, show in the next read', async () => {
     const file = { sha256: 'a'.repeat(64), crc32c: 'AAAAAA==', size: 3, name: 'a.txt', contentType: 'text/plain' }
     ctx.objects = { stat: async () => ({ size: file.size, crc32c: file.crc32c }) } as unknown as rooms.Ctx['objects']

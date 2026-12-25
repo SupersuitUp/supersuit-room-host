@@ -412,7 +412,8 @@ export async function read(ctx: Ctx, actor: Actor, roomId: string, after: number
     partsAt(ctx, roomId, seq),
     (Number(after) || 0) >= seq ? [] : ctx.store.list(`rooms/${roomId}/events`, { after: { field: 'seq', value: Number(after) || 0 }, orderBy: 'seq', limit: 500 }),
   ])
-  const evs = events.map((e) => e.data as unknown as RoomEvent)
+  // A post that landed during this read waits for the next one, so an event never comes without the part it changed.
+  const evs = events.map((e) => e.data as unknown as RoomEvent).filter((e) => e.seq <= seq)
   const chief = chiefAmong(room, members)
   return {
     room: { id: roomId, ...room, ...(chief ? { chief } : {}) } as unknown as Room,
@@ -1253,7 +1254,7 @@ export async function redeemReaderLink(ctx: Ctx, token: string): Promise<{ sessi
 /** The whole log for a reader (v0.4): the view, every event past the 500 one read returns, and the host's checks. */
 export async function readLog(ctx: Ctx, actor: Actor, roomId: string) {
   const view = await read(ctx, actor, roomId, 0)
-  const events = await allEvents(ctx, roomId)
+  const events = await allEvents(ctx, roomId, view.room.seq)
   return { ...view, events, checks: checkEvents(events, view.members) }
 }
 
